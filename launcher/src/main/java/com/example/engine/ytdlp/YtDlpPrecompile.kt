@@ -56,6 +56,27 @@ internal object YtDlpPrecompile {
   ): File? {
     val offset = zipOffset(source)
     if (offset < 0) return null
+    return runCatching { unpackAndCompile(source, offset, cacheRoot, pythonExecutable, environment, workingDir, logger) }
+      .onFailure { error ->
+        logger?.log("YtDlp", "Could not prepare a precompiled yt-dlp tree: ${error.message}")
+      }
+      .getOrNull()
+  }
+
+  /**
+   * Any failure here is recoverable: the caller keeps running the release file itself, which is
+   * what it did before this step existed, so a full disk or a bad archive costs the shortcut and
+   * nothing else.
+   */
+  private fun unpackAndCompile(
+    source: File,
+    offset: Int,
+    cacheRoot: File,
+    pythonExecutable: File,
+    environment: Map<String, String>,
+    workingDir: File,
+    logger: YtDlpLogger?,
+  ): File? {
     val key = "${source.length()}-${source.lastModified()}"
     val target = File(cacheRoot, key)
     val cachedEntryPoint = File(target, ENTRY_POINT)
