@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.BufferedReader
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -31,7 +32,7 @@ internal class YtDlpProcessRunner(
   /** `yt-dlp --version`, or null when the interpreter or script cannot run. */
   suspend fun version(): String? = withContext(Dispatchers.IO) {
     runCatching {
-      val result = runCapture(YtDlpArguments.version(), VERSION_TIMEOUT_SECONDS)
+      val result = runCapture(YtDlpArguments.version(), VERSION_TIMEOUT_MILLIS)
       result.stdout.lineSequence()
         .map { it.trim() }
         .firstOrNull { it.isNotEmpty() && !it.startsWith("[") }
@@ -42,10 +43,18 @@ internal class YtDlpProcessRunner(
    * Runs a metadata extraction and parses the JSON document yt-dlp prints.
    * Throws [YtDlpException] carrying yt-dlp's own error text, so a caller's error mapping
    * keeps working exactly as it did with the plain error strings.
+   *
+   * [timeoutMillis] is the whole call's budget, retries included. When [infoJsonFile] is given,
+   * the document yt-dlp printed is also written there so a later download can hand it back with
+   * `--load-info-json` instead of extracting the page again.
    */
-  suspend fun info(args: List<String>, timeoutSeconds: Long = INFO_TIMEOUT_SECONDS): YtDlpInfo =
+  suspend fun info(
+    args: List<String>,
+    timeoutMillis: Long = YtDlp.DEFAULT_EXTRACT_TIMEOUT_MILLIS,
+    infoJsonFile: File? = null,
+  ): YtDlpInfo =
     withContext(Dispatchers.IO) {
-      val result = runCapture(args, timeoutSeconds)
+      val result = runCapture(args, timeoutMillis)
       val payload = result.stdout.trim()
       if (payload.isEmpty()) {
         throw YtDlpException(
@@ -58,6 +67,9 @@ internal class YtDlpProcessRunner(
           YtDlpException.Kind.EXECUTION_FAILED,
           describeFailure(result.exitCode, result.stderr, result.stdout),
         )
+      if (infoJsonFile != null) {
+        persistInfoJson(document, infoJsonFile)
+      }
       runCatching { json.decodeFromString(YtDlpInfo.serializer(), document) }
         .getOrElse { error ->
           throw YtDlpException(
@@ -159,9 +171,29 @@ internal class YtDlpProcessRunner(
 
   private fun buildCommand(paths: YtDlpRuntime.Paths, args: List<String>): List<String> = buildList {
     add(paths.pythonExecutable.absolutePath)
-    add(paths.ytDlpScript.absolutePath)
+    addAll(paths.pythonFlags)
+    add(runtime.runnableScript(paths).absolutePath)
     addAll(runtime.runtimeOptions(paths))
     addAll(args)
+  }
+
+  /**
+   * Writes the document beside its final name and renames it, so a download never reads a half
+   * written file. A failure here only costs the caller the shortcut; the extraction still
+   * returns normally and the download falls back to the page URL.
+   */
+  private fun persistInfoJson(document: String, target: File) {
+    runCatching {
+      target.parentFile?.mkdirs()
+      val staging = File(target.parentFile, "${target.name}.part")
+      staging.writeText(document)
+      if (!staging.renameTo(target)) {
+        target.delete()
+        staging.renameTo(target)
+      }
+    }.onFailure { error ->
+      logger?.log("YtDlp", "Could not keep the extraction document: ${error.message}")
+    }
   }
 
   private class CaptureResult(
@@ -170,7 +202,7 @@ internal class YtDlpProcessRunner(
     val stderr: String,
   )
 
-  private fun runCapture(args: List<String>, timeoutSeconds: Long): CaptureResult {
+  private fun runCapture(args: List<String>, timeoutMillis: Long): CaptureResult {
     val paths = runtime.ensureReady()
     val builder = ProcessBuilder(buildCommand(paths, args))
     builder.directory(paths.workingDir)
@@ -184,14 +216,14 @@ internal class YtDlpProcessRunner(
     val stdoutThread = drain(process.inputStream.bufferedReader(), stdoutText, "ytdlp-out")
     val stderrThread = drain(process.errorStream.bufferedReader(), stderrText, "ytdlp-err")
 
-    val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+    val finished = process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)
     if (!finished) {
       process.destroyForcibly()
       stdoutThread.join(STREAM_JOIN_MS)
       stderrThread.join(STREAM_JOIN_MS)
       throw YtDlpException(
         YtDlpException.Kind.TIMEOUT,
-        "ERROR: yt-dlp did not finish within ${timeoutSeconds}s",
+        "ERROR: yt-dlp did not finish within ${timeoutMillis}ms",
       )
     }
     stdoutThread.join(STREAM_JOIN_MS)
@@ -265,8 +297,7 @@ internal class YtDlpProcessRunner(
   }
 
   companion object {
-    private const val VERSION_TIMEOUT_SECONDS = 20L
-    private const val INFO_TIMEOUT_SECONDS = 180L
+    private const val VERSION_TIMEOUT_MILLIS = 20_000L
     private const val DESTROY_GRACE_SECONDS = 2L
     private const val STREAM_JOIN_MS = 2000L
     private const val MAX_CAPTURED_CHARS = 64 * 1024
