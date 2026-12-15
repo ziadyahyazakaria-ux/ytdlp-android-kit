@@ -1,142 +1,157 @@
-# ytdlp-launcher-android
+# ytdlp-android-kit
 
-مكتبة أندرويد تشغّل **yt-dlp** كعملية فرعية على مفسّر **CPython** مضمَّن، بديلًا عن ربط مكتبة
-`youtubedl-android` (رخصة GPL-3.0) داخل التطبيق. المكتبة تملِك الكود والملفات الثنائية التي
-يحتاجها التشغيل معًا، فأي تطبيق يضمّها يحصل على المحرّك كاملًا: المفسّر، والمكتبة القياسية،
-و yt-dlp، و QuickJS، و ffmpeg/ffprobe.
+مكتبة أندرويد تشغّل `yt-dlp` كعملية فرعية باستخدام CPython مضمّن. كود المكتبة مرخّص بموجب MIT. لا تربط المكتبة `youtubedl-android` ذات رخصة GPL-3.0 داخل التطبيق. لكل مكوّن مضمّن رخصته الخاصة، كما هو موضح أدناه.
 
-## الرخصة
+## التراخيص
 
-| المكوّن | الرخصة | المصدر |
+| المكوّن | الرخصة | المصدر أو طريقة البناء |
 | --- | --- | --- |
 | كود هذه المكتبة | MIT | ملف `LICENSE` |
-| yt-dlp | Unlicense | إصدار yt-dlp الرسمي، يُشغَّل كسكربت بايثون |
-| CPython | PSF-2.0 | يُبنى بـ `scripts/build-cpython-android.sh` |
-| QuickJS (quickjs-ng) | MIT | يُبنى بـ `scripts/build-quickjs-android.sh` |
-| FFmpeg / ffprobe | LGPL-2.1-or-later | يُبنى بـ `scripts/build-ffmpeg-lgpl.sh` مع تعطيل مكوّنات GPL |
+| `yt-dlp` | Unlicense | الإصدار الرسمي، يُشغَّل كسكربت Python |
+| CPython | PSF-2.0 | `scripts/build-cpython-android.sh` |
+| QuickJS (quickjs-ng) | MIT | `scripts/build-quickjs-android.sh` |
+| FFmpeg و`ffprobe` | LGPL-2.1-or-later | `scripts/build-ffmpeg-lgpl.sh` مع تعطيل مكوّنات GPL |
 
-لا شيء برخصة GPL-3.0 يُربَط داخل التطبيق، فيمكن توزيع التطبيق مغلق المصدر.
+راجع تراخيص كل مكوّن قبل توزيعه، ولا تعتبر هذه القائمة استشارة قانونية.
 
-## واجهة الاستخدام العامة
+## بنية الوحدات والملفات
 
-خمس دوال فقط، كلها في الصنف `com.example.engine.ytdlp.YtDlp`، وما عداها من الأنواع العامة
-هو الطلب والبيانات:
+```text
+launcher/                         وحدة مكتبة أندرويد
+  build.gradle.kts
+  src/main/AndroidManifest.xml
+  src/main/java/com/example/engine/ytdlp/
+    YtDlp.kt                      الواجهة العامة
+    YtDlpRuntime.kt               المسارات وفكّ الأصول وبيئة العملية الفرعية
+    YtDlpProcessRunner.kt         التشغيل والتقدّم وJSON وstderr والإلغاء
+    YtDlpArguments.kt             خيارات yt-dlp
+    YtDlpJson.kt                  نماذج مخرجات --dump-single-json
+  src/main/assets/python/         المكتبة القياسية، يضيفها سكربت البناء
+  src/main/assets/ytdlp/          إصدار yt-dlp، يضيفه سكربت البناء
+  src/main/jniLibs/               الملفات التنفيذية، تضيفها سكربتات البناء
+scripts/
+  build-cpython-android.sh
+  build-quickjs-android.sh
+  build-ffmpeg-lgpl.sh
+native/python-launcher/           مدخل C الذي يُشحَن باسم libpython3_exec.so
+docs/ytdlp-migration.md           تفاصيل النقل والبناء
+```
 
-| الدالة | عملها |
-| --- | --- |
-| `initialize()` | تجهّز المحرّك مرة واحدة، وترمي `YtDlpException` إذا كان جزء ناقصًا |
-| `version()` | ترجع إصدار yt-dlp الذي يبلّغ عنه المفسّر |
-| `extractInfo(url, cacheDir, fallbackYoutubeClients)` | ترجع بيانات الرابط بصيغة `YtDlpInfo` |
-| `download(request, onProgress)` | تنفّذ تنزيلًا واحدًا وتبلّغ التقدّم سطرًا بسطر |
-| `cancel(taskId)` و `cancelAll()` | توقف التنزيلات الجارية |
+الأصول والملفات التنفيذية غير موجودة في المستودع؛ تملؤها سكربتات البناء محليًا. الحد الأدنى هو `minSdk 24`.
+
+## الواجهة العامة
+
+الواجهة في `com.example.engine.ytdlp.YtDlp`:
+
+- `initialize()` يجهّز المحرّك، ويرمي `YtDlpException` عند غياب مكوّن مطلوب.
+- `version(): String?` يعيد إصدار yt-dlp الذي يبلّغ عنه المفسّر.
+- `extractInfo(url, cacheDir, fallbackYoutubeClients)` يعيد `YtDlpInfo`.
+- `download(request, onProgress): Int` ينفّذ تنزيلًا واحدًا ويعيد رمز الخروج. يستقبل `onProgress` النسبة والوقت المتبقي والسطر كما أخرجه yt-dlp.
+- `cancel(taskId)` و`cancelAll()` يوقفان التنزيل الجاري أو كل التنزيلات.
+
+الأنواع العامة تشمل `YtDlpException`, `YtDlpLogger`, `YtDlpDownloadRequest`, `YtDlpInfo` و`YtDlpFormat`. قيم `YtDlpException.kind` هي `RUNTIME_UNAVAILABLE`, `EXECUTION_FAILED`, `TIMEOUT` أو `BAD_OUTPUT`.
+
+مثال مختصر:
 
 ```kotlin
-val ytDlp = YtDlp(context, logger)   // المُسجِّل اختياري
+val ytDlp = YtDlp(context, logger) // logger اختياري
 ytDlp.initialize()
 
 val info = ytDlp.extractInfo(url, cacheDir)
 
 ytDlp.download(
-  YtDlpDownloadRequest(
-    taskId = "task-1",
-    url = url,
-    formatSelector = "bestvideo[height<=?720]+bestaudio/best",
-    outputTemplate = dir + "/%(title)s.%(ext)s",
-    cacheDir = cacheDir,
-    concurrentFragments = 4,
-    mergeOutputFormat = "mp4",
-  ),
+    YtDlpDownloadRequest(
+        taskId = "task-1",
+        url = url,
+        formatSelector = "bestvideo[height<=?720]+bestaudio/best",
+        outputTemplate = outputDir + "/%(title)s.%(ext)s",
+        cacheDir = cacheDir,
+        concurrentFragments = 4,
+        mergeOutputFormat = "mp4",
+    ),
 ) { percent, etaSeconds, line ->
-  // نسبة التقدّم، والوقت المتبقي، وسطر yt-dlp كما هو
+    // نسبة التقدّم والوقت المتبقي وسطر yt-dlp
 }
 ```
 
-`YtDlpException.kind` واحدة من `RUNTIME_UNAVAILABLE` أو `EXECUTION_FAILED` أو `TIMEOUT` أو
-`BAD_OUTPUT`، ورسالته هي سطر خطأ yt-dlp نفسه، فيستطيع التطبيق تحويله إلى رموز الأخطاء عنده
-دون أن يفقد النص الأصلي.
+## استخدامها من تطبيق أندرويد آخر
 
-## بنية المستودع
+هذا المستودع يوفّر المكتبة عبر بناء Gradle مركّب محلي. استنسخها بجوار مجلد التطبيق:
 
-```
-launcher/                         وحدة مكتبة أندرويد
-  src/main/java/com/example/engine/ytdlp/
-    YtDlp.kt                      الواجهة العامة
-    YtDlpRuntime.kt               تحديد المسارات، فكّ الأصول، بيئة العملية الفرعية
-    YtDlpProcessRunner.kt         التشغيل، التقدّم، JSON، stderr، رموز الخروج، الإنهاء
-    YtDlpArguments.kt             قائمة خيارات yt-dlp
-    YtDlpJson.kt                  نماذج مخرجات --dump-single-json
-  src/main/assets/python/         المكتبة القياسية (تُملأ بالسكربت)
-  src/main/assets/ytdlp/          إصدار yt-dlp (يُملأ بالسكربت)
-  src/main/jniLibs/               الملفات التنفيذية (تُملأ بالسكربتات الثلاثة)
-scripts/                          سكربتات بناء CPython و QuickJS و FFmpeg
-native/python-launcher/           مدخل C الذي يُشحَن باسم libpython3_exec.so
-docs/ytdlp-migration.md           الشرح الكامل والتفاصيل
+```bash
+git clone https://github.com/ziadyahyazakaria-ux/ytdlp-android-kit.git
 ```
 
-## المتطلبات
+يكون ترتيب المجلدات مثل الآتي:
 
-- `minSdk` 24 أو أحدث.
-- في التطبيق المستهلك: `android:extractNativeLibs="true"` و
-  `packaging { jniLibs { useLegacyPackaging = true } }`، لأن الملفات التنفيذية يجب أن
-  تُستخرَج إلى مجلد المكتبات الأصلية حتى يمكن تشغيلها.
-- الأصول و`jniLibs` الخاصة بالمكتبة تُدمَج في APK التطبيق تلقائيًا، فلا تترك نسخًا منها في
-  التطبيق نفسه.
-
-## كيف يستهلكها التطبيق
-
-المستودع خاص، فلا يوجد أثر على Maven أو JitPack. التطبيق يضمّه كبناء مركّب (composite build)،
-ويستلزم ذلك استنساخ المستودعين جنبًا إلى جنب:
-
-```
+```text
 workspace/
-  LOADERS/                 التطبيق
-  ytdlp-launcher-android/  هذه المكتبة
+  your-app/
+  ytdlp-android-kit/
 ```
 
-وفي `settings.gradle.kts` عند التطبيق:
+في `settings.gradle.kts` داخل التطبيق، أضف إعداد البناء المركّب. قيمة الخاصية الافتراضية تتوقع أن يكون مجلدا التطبيق والمكتبة متجاورين:
 
 ```kotlin
 val ytdlpLauncherDir = providers.gradleProperty("ytdlpLauncherDir")
-  .getOrElse("../ytdlp-launcher-android")
+    .getOrElse("../ytdlp-android-kit")
 
 includeBuild(ytdlpLauncherDir) {
-  dependencySubstitution {
-    substitute(module("com.example:ytdlp-launcher")).using(project(":launcher"))
-  }
+    dependencySubstitution {
+        substitute(module("com.example:ytdlp-launcher"))
+            .using(project(":launcher"))
+    }
 }
 ```
 
-المسار خاصية Gradle، فيمكن تغييره بـ `-PytdlpLauncherDir=/absolute/path` أو من
-`gradle.properties`. لا يوجد في هذه المكتبة ملف Gradle wrapper خاص بها؛ في البناء المركّب
-يبنيها Gradle الخاص بالتطبيق.
+ثم أضف الاعتماد إلى `app/build.gradle.kts`:
 
-## بناء الملفات الثنائية
-
-الملفات الثنائية ليست في المستودع، وتحتاج إلى Android NDK ومساحة قرص بعدة جيجابايت:
-
-```bash
-export ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/27.0.12077973   # r26 أو أحدث
-
-bash scripts/build-cpython-android.sh     # المفسّر + المكتبة القياسية + yt-dlp
-bash scripts/build-quickjs-android.sh     # QuickJS
-bash scripts/build-ffmpeg-lgpl.sh         # FFmpeg برخصة LGPL فقط
-
-cd ../LOADERS && ./gradlew :app:assembleDebug
+```kotlin
+dependencies {
+    implementation("com.example:ytdlp-launcher:1.0.0")
+}
 ```
 
-السكربتات تأتي دون بت التنفيذ، فإما أن تُشغَّل بـ `bash` كما فوق، أو `chmod +x scripts/*.sh`
-مرة واحدة.
+إذا وضعت المكتبة في مكان آخر، مرّر مسارها المطلق عند البناء، أو عيّن `ytdlpLauncherDir` في `gradle.properties`:
+
+```bash
+./gradlew -PytdlpLauncherDir=/absolute/path/to/ytdlp-android-kit :app:assembleDebug
+```
+
+## بناء الملفات المطلوبة
+
+تحتاج سكربتات البناء إلى Android NDK r26 أو أحدث ومساحة قرص كافية. شغّلها من مجلد المكتبة. الملفات الثنائية لا تُحفظ في Git، والسكربتات تعمل عبر `bash` لأنها لا تأتي ببت التنفيذ:
+
+```bash
+export ANDROID_NDK_HOME="$HOME/Android/Sdk/ndk/27.0.12077973"
+cd ytdlp-android-kit
+bash scripts/build-cpython-android.sh
+bash scripts/build-quickjs-android.sh
+bash scripts/build-ffmpeg-lgpl.sh
+cd ../your-app
+./gradlew :app:assembleDebug
+```
+
+إذا كان مسار NDK عندك مختلفًا، استخدم مساره الفعلي في `ANDROID_NDK_HOME`. إذا غيّرت اسم مجلد التطبيق أو مكانه، عدّل أمر `cd` والمسار `ytdlpLauncherDir` بما يطابق ترتيب مجلداتك. لا يحتوي هذا المستودع على Gradle Wrapper مستقل؛ في البناء المركّب يستخدم Gradle الخاص بالتطبيق.
+
+في التطبيق المستهلك، يلزم `android:extractNativeLibs="true"` و:
+
+```kotlin
+android {
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+}
+```
+
+تُدمج أصول المكتبة وملفات `jniLibs` في APK التطبيق؛ لا تضف نسخًا أخرى منها إلى التطبيق.
 
 ## تحديث yt-dlp وقت التشغيل
 
-المكتبة تقرأ أولًا الملف
-`noBackupFilesDir/youtubedl-android/yt-dlp/yt-dlp`، وهو المسار نفسه الذي كان يستخدمه
-`youtubedl-android`، فيبقى مسار التحديث والتحقّق والرجوع في التطبيق كما هو دون أي تعديل. وإذا لم
-يوجد، تستخدم النسخة المرفقة في الأصول. المكتبة لا تحدّث نفسها أبدًا: لا يوجد `-U` ولا
-`--update` في قائمة الخيارات.
+تقرأ المكتبة أولًا `noBackupFilesDir/youtubedl-android/yt-dlp/yt-dlp`، وهو المسار الذي يستخدمه التطبيق الحالي للتحديث. إذا لم يوجد الملف هناك، تستخدم النسخة المضمّنة في الأصول. المكتبة لا تحدّث yt-dlp بنفسها ولا تضيف `-U` أو `--update` إلى خيارات التشغيل.
 
-## ما لم يُختبر
+## حالة البناء
 
-لم يُبنَ شيء هنا ولم يُشغَّل: لا يوجد NDK ولا جهاز، ولم يُنفَّذ أي بناء Gradle. الكود قُرئ
-ورُوجع بالقراءة لا بالترجمة، والسكربتات تثبّت الإصدارات والأعلام لكنها لم تُنفَّذ. أول
-`assembleDebug` على جهازك هو الاختبار الحقيقي.
+لم يُنفّذ بناء Android أو Gradle هنا. شغّل سكربتات البناء ثم `:app:assembleDebug` للتحقق في بيئتك.
