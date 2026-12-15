@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No components, no permissions: this library only unpacks assets and starts child
+     processes. The app that consumes it owns the manifest and must keep
+     android:extractNativeLibs="true" so the executables in the native library directory can
+     actually be executed. -->
+<manifest />
