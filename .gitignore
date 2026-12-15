@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+
+# Built by scripts/*.sh. Commit them if you want a fresh clone to assemble without the
+# NDK, but they are large: roughly 25-40 MB per ABI for CPython and 15-25 MB for FFmpeg.
+launcher/src/main/jniLibs/*/*.so
+launcher/src/main/assets/python/lib/*.zip
+launcher/src/main/assets/ytdlp/yt-dlp
