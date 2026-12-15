@@ -52,17 +52,25 @@ class YtDlp(
    * [cacheDir] is yt-dlp's own `--cache-dir`; [fallbackYoutubeClients] switches to the
    * alternate YouTube player clients, which is the second attempt a caller makes when the
    * default clients come back without a usable audio-only stream.
+   *
+   * [timeoutMillis] is the budget for this one call, retries and socket waits included, so the
+   * caller decides how long a page may take. [infoJsonFile] asks for the document yt-dlp printed
+   * to be kept at that path; pass the file to [download] to skip the second extraction.
    */
   suspend fun extractInfo(
     url: String,
     cacheDir: File,
     fallbackYoutubeClients: Boolean = false,
+    timeoutMillis: Long = DEFAULT_EXTRACT_TIMEOUT_MILLIS,
+    infoJsonFile: File? = null,
   ): YtDlpInfo = runner.info(
-    YtDlpArguments.extract(
+    args = YtDlpArguments.extract(
       url = url,
       cacheDir = cacheDir,
       fallbackYoutubeClients = fallbackYoutubeClients,
     ),
+    timeoutMillis = timeoutMillis,
+    infoJsonFile = infoJsonFile,
   )
 
   /**
@@ -87,6 +95,7 @@ class YtDlp(
       concurrentFragments = request.concurrentFragments,
       fallbackYoutubeClients = request.fallbackYoutubeClients,
       mergeOutputFormat = request.mergeOutputFormat,
+      infoJsonFile = request.infoJsonFile,
     ),
     onProgress = onProgress,
   )
@@ -100,6 +109,15 @@ class YtDlp(
   /** Terminates every download this instance started. */
   fun cancelAll() {
     runner.destroyAll()
+  }
+
+  companion object {
+    /**
+     * Default budget for one metadata extraction, retries and socket waits included. It is
+     * deliberately short: an extraction that has not produced a document in half a minute is
+     * better abandoned and retried than allowed to run for minutes over the radio.
+     */
+    const val DEFAULT_EXTRACT_TIMEOUT_MILLIS = 28_000L
   }
 }
 
@@ -151,4 +169,10 @@ data class YtDlpDownloadRequest(
   val fallbackYoutubeClients: Boolean = false,
   /** `--merge-output-format`, for downloads that need a merge. */
   val mergeOutputFormat: String? = null,
+  /**
+   * A document an earlier [YtDlp.extractInfo] kept, for `--load-info-json`. When set, yt-dlp
+   * downloads straight from it and never touches [url]; the stream URLs inside it carry their
+   * own expiry, so the caller is responsible for passing only a recent document.
+   */
+  val infoJsonFile: File? = null,
 )
