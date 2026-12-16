@@ -30,6 +30,10 @@ internal object YtDlpArguments {
     "%(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|" +
     "%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s"
 
+  /** Extraction gives up on a stalled connection quickly; a download may legitimately pause. */
+  private const val EXTRACT_SOCKET_TIMEOUT_SECONDS = "10"
+  private const val DOWNLOAD_SOCKET_TIMEOUT_SECONDS = "25"
+
   fun version(): List<String> = listOf("--version")
 
   /** Metadata extraction: one JSON document on stdout, nothing else. */
@@ -41,7 +45,8 @@ internal object YtDlpArguments {
     add("--dump-single-json")
     // Keeps stdout to the JSON document alone; errors still reach stderr.
     add("--quiet")
-    addAll(common(cacheDir))
+    addAll(common(cacheDir, EXTRACT_SOCKET_TIMEOUT_SECONDS))
+    addAll(extractRetryLimits())
     addAll(extractorOptions(fallbackYoutubeClients))
     add(url)
   }
@@ -55,9 +60,17 @@ internal object YtDlpArguments {
     concurrentFragments: Int,
     fallbackYoutubeClients: Boolean,
     mergeOutputFormat: String?,
+    infoJsonFile: File?,
   ): List<String> = buildList {
-    add(url)
-    addAll(common(cacheDir))
+    if (infoJsonFile != null) {
+      // The document an earlier extraction printed; yt-dlp downloads straight from it and never
+      // touches the page, so the URL is not passed at all.
+      add("--load-info-json")
+      add(infoJsonFile.absolutePath)
+    } else {
+      add(url)
+    }
+    addAll(common(cacheDir, DOWNLOAD_SOCKET_TIMEOUT_SECONDS))
     add("-f")
     add(formatSelector)
     add("-o")
@@ -80,11 +93,25 @@ internal object YtDlpArguments {
     }
   }
 
-  private fun common(cacheDir: File): List<String> = listOf(
+  /**
+   * yt-dlp's defaults retry ten times with no sleep cap, which on a phone means ten failed
+   * requests over the radio for one metadata page. Extraction is a cheap, repeatable call, so it
+   * gets a small budget: two retries, one fragment retry, and a short sleep between them.
+   */
+  private fun extractRetryLimits(): List<String> = listOf(
+    "--retries",
+    "2",
+    "--fragment-retries",
+    "1",
+    "--retry-sleep",
+    "linear=1:0.5",
+  )
+
+  private fun common(cacheDir: File, socketTimeoutSeconds: String): List<String> = listOf(
     "--no-playlist",
     "--no-warnings",
     "--socket-timeout",
-    "25",
+    socketTimeoutSeconds,
     "--cache-dir",
     cacheDir.absolutePath,
   )
